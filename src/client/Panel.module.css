@@ -1,0 +1,48 @@
+.panel {
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  font-size: 13px;
+}
+.heading { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
+.description, .summary, .status, .help { color: var(--dsw-alias-label-secondary); }
+.description { margin: 0 0 12px; }
+.row { border-top: 1px solid var(--dsw-alias-border-l3); padding: 12px 0; }
+.header, .actions, .form { display: flex; align-items: center; gap: 12px; }
+.header { justify-content: space-between; }
+.identity { min-width: 0; }
+.name { overflow-wrap: anywhere; font-size: 14px; font-weight: 500; }
+.summary, .status { margin-top: 4px; }
+.actions { flex-shrink: 0; }
+.form { flex-wrap: wrap; margin-top: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 160px; }
+.field input { width: 100%; }
+.save { align-self: flex-end; }
+.help { margin: 10px 0 0; }
+.error { color: var(--dsw-alias-label-primary); margin-top: 8px; }
+@media (max-width: 767px) {
+  .panel { padding: 14px; }
+  .header { align-items: flex-start; }
+  .actions { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .field { min-width: 120px; }
+}
+@media (pointer: coarse) {
+  .field input { font-size: 16px; }
+}
+
+.loading { display: flex; justify-content: center; padding: 24px; }
+
+.audit { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l3); }
+.auditHeading, .receiptMeta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.auditHeading h3 { margin: 0; font-size: 14px; font-weight: 500; }
+.receipts { margin: 0; padding: 0; list-style: none; }
+.receipt { border-top: 1px solid var(--dsw-alias-border-l3); padding: 12px 0; overflow-wrap: anywhere; }
+.receipt:first-child { border-top: 0; }
+.receiptMeta, .model, .sourceTitle { color: var(--dsw-alias-label-secondary); }
+.memory { margin: 8px 0; white-space: pre-wrap; }
+.model { margin-bottom: 8px; }
+.sources { margin-top: 8px; padding: 8px 12px; background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-md); }
+.source + .source { margin-top: 12px; }
+.source p { margin: 4px 0; }
+.excerpt { margin: 6px 0 0; white-space: pre-wrap; }

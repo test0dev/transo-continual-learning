@@ -1,0 +1,136 @@
+/** Permission-scoped reads of durable learning receipts and their original user messages. */
+import type { Context } from '@deepseek-ai/cordis'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { readLearningRecord } from './records.ts'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { redactSensitiveInput } from './learn.ts'
+import type {
+  LearningAuditCursor, LearningAuditItem, LearningAuditPage, LearningAuditRequest,
+  LearningAuditSource, LearningAuditSourceRequest,
+} from './types.ts'
+
+function workspace(ctx: Context, workspaceId: WorkspaceId) {
+  const current = ctx.workspaceRegistry.get(workspaceId)
+  if (current === undefined || !ctx.remoteAccess.allows({ kind: 'workspace', id: workspaceId })) {
+    throw new RemoteError('workspace/not-found', 'Unknown workspace', { workspaceId })
+  }
+  return current
+}
+
+function readable(ctx: Context, workspaceId: WorkspaceId, sessionId: SessionId): boolean {
+  return workspace(ctx, workspaceId).sessionIds.includes(sessionId)
+    && !ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
+    && ctx.remoteAccess.allows({ kind: 'session', id: sessionId })
+}
+
+function missing(error: unknown): boolean {
+  return error instanceof Error && 'code' in error
+    && (error.code === 'SESSION_QUERY_SESSION_NOT_FOUND' || error.code === 'SESSION_QUERY_EVENT_NOT_FOUND')
+}
+
+function order(a: LearningAuditCursor, b: LearningAuditCursor): number {
+  return b.time - a.time || (a.sessionId === b.sessionId ? b.seq - a.seq : a.sessionId < b.sessionId ? 1 : -1)
+}
+
+/**
+ * Page through newly committed memory receipts in readable chats of one workspace.
+ * @param ctx - workspace membership, exact session history and caller access services.
+ * @param request - workspace and an optional exclusive newest-first receipt cursor.
+ * @returns at most twenty receipts and a cursor when older records remain.
+ */
+export async function readLearningAudit(ctx: Context, request: LearningAuditRequest): Promise<LearningAuditPage> {
+  const current = workspace(ctx, request.workspaceId)
+  if (request.cursor !== undefined && (!Number.isSafeInteger(request.cursor.time) || request.cursor.time < 0
+    || !Number.isSafeInteger(request.cursor.seq) || request.cursor.seq < 0 || request.cursor.sessionId.length === 0)) {
+    throw new RemoteError('gateway/bad-request', 'Invalid learning audit cursor', {})
+  }
+  const items: LearningAuditItem[] = []
+  for (const sessionId of new Set(current.sessionIds)) {
+    if (!readable(ctx, request.workspaceId, sessionId)) continue
+    try {
+      using observation = await ctx.sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
+      if (!readable(ctx, request.workspaceId, sessionId)) continue
+      const candidates: LearningAuditItem[] = []
+      for (const raw of observation.events) {
+        const event = pluginRecordOf(raw) === undefined ? undefined : readLearningRecord(raw)
+        if (event === undefined) continue
+        if (event.seq < observation.inheritedEventCount || event.type !== 'plugin:transo-continual-learning/memory-change'
+          || event.data.workspaceId !== request.workspaceId) continue
+        const item: LearningAuditItem = {
+          sessionId, seq: event.seq, time: event.time, runId: event.data.runId,
+          type: event.data.type, text: event.data.text, generatedBy: { ...event.data.generatedBy },
+        }
+        if (request.cursor !== undefined && order(item, request.cursor) <= 0) continue
+        candidates.push(item)
+        candidates.sort(order)
+        if (candidates.length > 21) candidates.pop()
+      }
+      items.push(...candidates)
+    } catch (error: unknown) {
+      if (missing(error)) continue
+      throw error
+    }
+  }
+  // Access and membership may have changed while another chat's persisted log was read.
+  const visible = items.filter(item => readable(ctx, request.workspaceId, item.sessionId)).sort(order)
+  const page = visible.slice(0, 20)
+  const last = page.at(-1)
+  return {
+    items: page,
+    ...visible.length > page.length && last !== undefined
+      ? { nextCursor: { time: last.time, sessionId: last.sessionId, seq: last.seq } } : {},
+  }
+}
+
+/**
+ * Resolve one receipt's cited user-message fragments under their own chat permissions.
+ * @param ctx - exact message, title, workspace membership and caller access services.
+ * @param request - workspace and the readable receipt's owning chat and sequence.
+ * @returns original source order, with unavailable sources carrying no identity or text.
+ */
+export async function readLearningAuditSources(ctx: Context, request: LearningAuditSourceRequest): Promise<LearningAuditSource[]> {
+  workspace(ctx, request.workspaceId)
+  if (!Number.isSafeInteger(request.seq) || request.seq < 0) {
+    throw new RemoteError('gateway/bad-request', 'Invalid learning audit sequence', {})
+  }
+  const reject = (): never => { throw new RemoteError('session/not-found', 'Learning audit receipt is unavailable', { sessionId: request.sessionId }) }
+  if (!readable(ctx, request.workspaceId, request.sessionId)) return reject()
+  let receipt
+  try {
+    receipt = await ctx.sessionQuery.readEvent({ sessionId: request.sessionId, seq: request.seq })
+  } catch (error: unknown) {
+    if (missing(error)) return reject()
+    throw error
+  }
+  const record = pluginRecordOf(receipt.target) === undefined ? undefined : readLearningRecord(receipt.target)
+  if (!readable(ctx, request.workspaceId, request.sessionId) || receipt.target.seq < receipt.inheritedEventCount
+    || record?.type !== 'plugin:transo-continual-learning/memory-change' || record.data.workspaceId !== request.workspaceId) return reject()
+  const sources: LearningAuditSource[] = []
+  for (const source of record.data.sources) {
+    if (!readable(ctx, request.workspaceId, source.sessionId)) { sources.push({ available: false }); continue }
+    try {
+      const message = await ctx.sessionQuery.readEvent({ sessionId: source.sessionId, seq: source.seq })
+      const target = message.target
+      if (target.type !== 'user/message' || target.data.source.kind !== 'user' || 'principal' in target.data.source) {
+        sources.push({ available: false }); continue
+      }
+      const title = await ctx.sessionQuery.readTitle(source.sessionId)
+      if (!readable(ctx, request.workspaceId, source.sessionId)) { sources.push({ available: false }); continue }
+      const text = redactSensitiveInput(target.data.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim())
+      const excerpt = text.slice(source.start, source.end)
+      sources.push({
+        available: true, sessionId: source.sessionId, seq: source.seq,
+        ...title === undefined ? {} : { title: title.title },
+        text: excerpt.length > 1000 ? `${excerpt.slice(0, 1000)}…` : excerpt,
+      })
+    } catch (error: unknown) {
+      if (!missing(error)) throw error
+      sources.push({ available: false })
+    }
+  }
+  if (!readable(ctx, request.workspaceId, request.sessionId)) return reject()
+  return sources.map(source => source.sessionId !== undefined && !readable(ctx, request.workspaceId, source.sessionId)
+    ? { available: false } : source)
+}
