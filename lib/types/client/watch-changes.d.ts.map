@@ -1,0 +1,1 @@
+{"version":3,"file":"watch-changes.d.ts","sourceRoot":"","sources":["../../../src/client/watch-changes.ts"],"names":[],"mappings":"AAAA,iFAAiF;AACjF,OAAO,KAAK,EAAE,YAAY,EAAE,MAAM,qCAAqC,CAAA;AAEvE;;;;;;GAMG;AACH,wBAAgB,oBAAoB,CAClC,MAAM,EAAE,IAAI,CAAC,YAAY,EAAE,SAAS,GAAG,mBAAmB,CAAC,EAC3D,OAAO,EAAE,MAAM,IAAI,EACnB,MAAM,EAAE,CAAC,KAAK,EAAE,OAAO,KAAK,IAAI,GAC/B,MAAM,IAAI,CAsBZ"}
