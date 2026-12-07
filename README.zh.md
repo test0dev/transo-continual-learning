@@ -2,7 +2,7 @@
 
 面向 Transo Desktop 和显式配置的 Harness Web profile。插件按工作区累计不同聊天中成功完成的直接用户回合，使用所选模型提取长期偏好与工作区事实，只更新 `AGENTS.local.md` 中自己的管理区块，保留区块之外的用户内容。
 
-Desktop 通过 Transo 插件注册表内置此私有包。把仓库放在 Harness 工作区的 `packages/experimental/transo-continual-learning`，执行 `pnpm install` 和宿主产物构建，再运行 `pnpm --filter @deepseek-ai/dsh-transo-continual-learning run build`。此包本身是 bundle；将包名加入 Web profile 的 bundles，或显式传入其 `cordis.patch.yml`，均从同一包挂载 Host 服务和浏览器界面。
+Desktop 通过 Transo 插件注册表内置此私有包。把仓库放在 Harness 工作区的 `packages/biotech/transo-continual-learning`，执行 `pnpm install` 和宿主产物构建，再运行 `pnpm --filter @deepseek-ai/dsh-transo-continual-learning run build`。此包本身是 bundle；将包名加入 Web profile 的 bundles，或显式传入其 `cordis.patch.yml`，均从同一包挂载 Host 服务和浏览器界面。
 
 自动化任务页显示每个工作区的开关、已完成回合数、学习频率、进度和审计日志。默认阈值为十个回合及 120 分钟。部署配置提供 `minTurns`、`minMinutes`、`maxInputBytes`、`maxOutputTokens` 和 `timeoutMs`。工作区设置按配置版本保存；关闭开关会取消工作并清空待学习输入。
 
