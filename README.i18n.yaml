@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/biotech/transo-continual-learning/README.md
+/:
+  en: 0015898bb145f7dd
+  zh: 2640e39913738551
+/transo-continual-learning:
+  en: f264ff635bf6396e
+  zh: c1c3b367b89a1fe9
+/transo-continual-learning/summary:
+  en: 263895599a03c3a2
+  zh: 5c104448056279a8
+/transo-continual-learning/table-of-contents:
+  en: fae82cfa0c470df7
+  zh: 367c180f22300079
+/transo-continual-learning/use-this-package:
+  en: c44385b45beb52a5
+  zh: d514230d21ce2895
+/transo-continual-learning/persistence-and-audit:
+  en: d9147a46ea47bf40
+  zh: e0065e656411ad75
+/transo-continual-learning/model-experience:
+  en: 215e7ba838619b7b
+  zh: 215e7ba838619b7b
+/transo-continual-learning/model-experience/auxiliary-learning-request:
+  en: e170b17b752f66a8
+  zh: 33973875af15ef9e
+/transo-continual-learning/model-experience/auxiliary-learning-request/what-the-model-sees:
+  en: 992b03814990b3f9
+  zh: b063ad53c705cb9d
+/transo-continual-learning/model-experience/auxiliary-learning-request/token-effect:
+  en: c58056281667e9bf
+  zh: 477576916ccdfe04
+/transo-continual-learning/model-experience/auxiliary-learning-request/kv-cache-effect:
+  en: d02fff19887075b1
+  zh: 696b73e860d6b745
+/transo-continual-learning/known-limitations-and-deferred-work:
+  en: 5c2aba552bb45314
+  zh: 3a43e363622ac840
+/transo-continual-learning/known-limitations-and-deferred-work/dev-note:
+  en: b836f01bd0bceb4a
+  zh: a6ea1361c4a48df0
