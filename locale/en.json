@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Continual learning",
-    "description": "Learn lasting workspace preferences and facts from user chat turns."
+    "description": "Learn lasting workspace preferences and facts from user chat turns.",
+    "detail": "README.md"
   }
 }

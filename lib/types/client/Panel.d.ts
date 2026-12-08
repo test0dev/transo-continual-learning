@@ -2,6 +2,16 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type { LearningUpdate } from '../types.ts';
 import type { LearningSnapshot } from './source.ts';
 import type { AuditActions, AuditSnapshot } from './audit-source.ts';
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+    interface SlotMap {
+        /** Optional seat in hosts that expose automation page extensions. */
+        'schedule.manager.extensions': {
+            kind: 'list';
+            scope: 'root';
+            owner: {};
+        };
+    }
+}
 /** Host catalog and mutation callbacks bound by the slot renderer. */
 export interface LearningInjected {
     readonly hooks: {
@@ -19,5 +29,7 @@ export type LearningPanelProps = PropsRuntime<'schedule.manager.extensions'> & I
  * @param props - framework-bound catalog, actions, and dictionary.
  * @returns workspace controls with retained rows on query failure.
  */
-export declare function LearningPanel({ useLearning, useAudit, auditActions, refresh, update, t }: LearningPanelProps): import("react").JSX.Element;
+export declare function LearningPanel({ useLearning, useAudit, auditActions, refresh, update, t, standalone }: LearningPanelProps & {
+    standalone?: boolean;
+}): import("react").JSX.Element;
 //# sourceMappingURL=Panel.d.ts.map

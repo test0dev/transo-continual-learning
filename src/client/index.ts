@@ -10,6 +10,7 @@ import { createLearningSource } from './source.ts'
 import { createAuditSource } from './audit-source.ts'
 import { watchLearningChanges } from './watch-changes.ts'
 import { LearningPanel, type LearningInjected } from './Panel.tsx'
+import { registerLearningNavigation } from './navigation.tsx'
 import { en, zh } from './locales.ts'
 import { registerLearningTrajectory } from './trajectory-adapter.ts'
 
@@ -17,7 +18,7 @@ import { registerLearningTrajectory } from './trajectory-adapter.ts'
 export const inject = ['slots', 'locale', 'remote', 'remoteAccess']
 
 /**
- * Mount the workspace controls in the existing automation task page.
+ * Register the workspace controls and their shared catalog.
  * @param ctx - client plugin context.
  */
 function registerUi(ctx: Context): void {
@@ -41,15 +42,16 @@ function registerUi(ctx: Context): void {
     subscribeChanged: listener => watchLearningChanges(ctx.remote, () => { listener(); audit.invalidate() }, (error) => { console.error('continual-learning: change subscription failed', error) }),
     subscribeReset: listener => ctx.on('connection/reset', () => { audit.invalidate(); listener() }),
   })
-  ctx.remoteAccess.whenAccess('continualLearning/catalog', () => ctx.slots.inject('schedule.manager.extensions', () => ctx.slots.register({
-    name: 'schedule.manager.extensions',
-    id: 'continual-learning',
-    locale: 'continualLearning',
-    inject: (): LearningInjected => ({
-      hooks: { learning: catalog.source, audit: audit.source },
-      auditActions: audit.actions, refresh: catalog.refresh, update: catalog.update,
-    }),
-  }, LearningPanel)))
+  const injectControls = (): LearningInjected => ({
+    hooks: { learning: catalog.source, audit: audit.source },
+    auditActions: audit.actions, refresh: catalog.refresh, update: catalog.update,
+  })
+  ctx.remoteAccess.whenAccess('continualLearning/catalog', function* () {
+    yield* registerLearningNavigation(ctx, injectControls)
+    yield ctx.slots.inject('schedule.manager.extensions', () => ctx.slots.register({
+      name: 'schedule.manager.extensions', id: 'continual-learning', locale: 'continualLearning', inject: injectControls,
+    }, LearningPanel))
+  })
 }
 
 /**

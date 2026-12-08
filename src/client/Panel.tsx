@@ -9,6 +9,13 @@ import { AuditLog } from './AuditLog.tsx'
 import type {} from './locales.ts'
 import css from './Panel.module.css'
 
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface SlotMap {
+    /** Optional seat in hosts that expose automation page extensions. */
+    'schedule.manager.extensions': { kind: 'list'; scope: 'root'; owner: {} }
+  }
+}
+
 /** Host catalog and mutation callbacks bound by the slot renderer. */
 export interface LearningInjected {
   readonly hooks: { readonly learning: HostObservable<LearningSnapshot>; readonly audit: HostObservable<AuditSnapshot> }
@@ -112,11 +119,12 @@ function WorkspaceRow({ workspace, t, update, audit, auditActions }: RowProps) {
  * @param props - framework-bound catalog, actions, and dictionary.
  * @returns workspace controls with retained rows on query failure.
  */
-export function LearningPanel({ useLearning, useAudit, auditActions, refresh, update, t }: LearningPanelProps) {
+export function LearningPanel({ useLearning, useAudit, auditActions, refresh, update, t, standalone = false }: LearningPanelProps & { standalone?: boolean }) {
   const snapshot = useLearning(value => value)
   const audit = useAudit(value => value)
-  return <section className={css.panel} aria-label={t('title')}>
-    <h2 className={css.heading}>{t('title')}</h2>
+  const Heading = standalone ? 'h1' : 'h2'
+  return <section className={standalone ? css.pageContent : css.panel} aria-label={t('title')}>
+    <Heading className={standalone ? css.pageTitle : css.heading}>{t('title')}</Heading>
     <p className={css.description}>{t('description')}</p>
     {snapshot.loading && snapshot.workspaces.length === 0 && <div className={css.loading} role="status" aria-label={t('loading')}><StateDot state="ongoing" /></div>}
     {snapshot.error && <div className={css.error} role="alert">{t('loadError')} <Button size="sm" onClick={() => { void refresh() }}>{t('retry')}</Button></div>}

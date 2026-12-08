@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "持续学习",
-    "description": "从用户聊天回合中提炼本工作区的长期偏好与事实。"
+    "description": "从用户聊天回合中提炼本工作区的长期偏好与事实。",
+    "detail": "README.zh.md"
   }
 }

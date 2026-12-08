@@ -55,6 +55,12 @@
       "path": "../../client/ui-renderer"
     },
     {
+      "path": "../../client/ui-layout"
+    },
+    {
+      "path": "../../client/ui-sidebar"
+    },
+    {
       "path": "../../client/ui-schedule"
     },
     {
