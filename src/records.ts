@@ -13,13 +13,20 @@ const source = z.object({
 const start = z.object({
   runId, turn: natural, triggerSeq: natural.transform(value => brandNumber<SessionSeq>(value)), startedAt: natural,
   minTurns: natural.positive(), minMinutes: natural.positive(), turnsAtStart: natural,
+  triggerReason: z.enum(['turns', 'interval']).optional(),
 })
 const schemas = {
-  'plugin:transo-continual-learning/start': start,
+  'plugin:transo-continual-learning/start': start.transform(({ triggerReason, ...data }) => (
+    triggerReason === undefined ? data : { ...data, triggerReason }
+  )),
   'plugin:transo-continual-learning/end': start.extend({
     finishedAt: natural, outcome: z.enum(['updated', 'unchanged', 'failed', 'cancelled']),
     pendingTurns: natural, addedPreferences: natural, addedFacts: natural, errorCode: z.string().optional(),
-  }).transform(({ errorCode, ...data }) => errorCode === undefined ? data : { ...data, errorCode }),
+  }).transform(({ errorCode, triggerReason, ...data }) => ({
+    ...data,
+    ...triggerReason === undefined ? {} : { triggerReason },
+    ...errorCode === undefined ? {} : { errorCode },
+  })),
   'plugin:transo-continual-learning/memory-change': z.object({
     workspaceId: z.string().min(1).transform(value => brandString<WorkspaceId>(value)), runId,
     type: z.enum(['user_preference', 'workspace_fact']), text: z.string().min(1),

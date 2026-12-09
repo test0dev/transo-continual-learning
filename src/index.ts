@@ -5,8 +5,11 @@ import type {} from '@deepseek-ai/dsh-api-remote-access'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { installEngine, LearningConfigError, type LearningEngine } from './engine.ts'
 import { learn, type LearnConfig } from './learn.ts'
-import { readLearningAudit, readLearningAuditSources } from './audit.ts'
-import type { LearningAuditPage, LearningAuditRequest, LearningAuditSource, LearningAuditSourceRequest, LearningUpdate, LearningWorkspace } from './types.ts'
+import { readLearningAudit, readLearningAuditSources, readLearningMemorySnapshot } from './audit.ts'
+import type {
+  LearningAuditPage, LearningAuditRequest, LearningAuditSource, LearningAuditSourceRequest,
+  LearningMemorySnapshot, LearningMemorySnapshotRequest, LearningUpdate, LearningWorkspace,
+} from './types.ts'
 
 export type { LearningUpdate, LearningWorkspace } from './types.ts'
 
@@ -85,6 +88,16 @@ export default class ContinualLearning extends TypertRemoteService {
   @Remote('auditSources')
   async auditSources(request: LearningAuditSourceRequest): Promise<LearningAuditSource[]> {
     return readLearningAuditSources(this.ctx, request)
+  }
+
+  /**
+   * Read the current managed continual-learning memory block from AGENTS.local.md.
+   * @param request - workspace identity.
+   * @returns active preferences, workspace facts, and raw managed Markdown block.
+   */
+  @Remote('memorySnapshot')
+  async memorySnapshot(request: LearningMemorySnapshotRequest): Promise<LearningMemorySnapshot> {
+    return readLearningMemorySnapshot(this.ctx, request, this.config.maxInputBytes)
   }
 
   /**

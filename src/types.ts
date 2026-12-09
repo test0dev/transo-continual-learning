@@ -46,6 +46,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 /** Identifies one background learning attempt, independent of any source chat identity. */
 export type LearningRunId = Branded<'LearningRunId'>
 
+/** Which OR threshold triggered a background learning run. */
+export type LearningTriggerReason = 'turns' | 'interval'
+
 /** Address of a direct user message in its owning session. */
 export interface LearningMessageReference {
   readonly sessionId: SessionId
@@ -95,10 +98,40 @@ export interface LearningAuditRequest {
   readonly cursor?: LearningAuditCursor
 }
 
-/** Newest-first page of readable receipts. */
+/** Grouped summary of one background learning attempt and its extracted memory receipts. */
+export interface LearningAuditRun {
+  readonly runId: LearningRunId
+  readonly startedAt: number
+  readonly finishedAt: number
+  readonly outcome: 'updated' | 'unchanged' | 'failed' | 'cancelled'
+  readonly turnsReviewed: number
+  readonly minTurns: number
+  readonly minMinutes: number
+  readonly triggerReason?: LearningTriggerReason
+  readonly addedPreferences: number
+  readonly addedFacts: number
+  readonly errorCode?: string
+  readonly items: readonly LearningAuditItem[]
+}
+
+/** Newest-first page of readable receipts and grouped run history. */
 export interface LearningAuditPage {
   readonly items: LearningAuditItem[]
+  readonly runs?: LearningAuditRun[]
   readonly nextCursor?: LearningAuditCursor
+}
+
+/** Request for the current managed continual-learning memory block in AGENTS.local.md. */
+export interface LearningMemorySnapshotRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Current active memory bullets and managed Markdown block from AGENTS.local.md. */
+export interface LearningMemorySnapshot {
+  readonly preferences: readonly string[]
+  readonly facts: readonly string[]
+  readonly rawMarkdown: string
+  readonly exists: boolean
 }
 
 /** Address of the selected receipt inside the requested workspace. */
@@ -126,6 +159,7 @@ export interface LearningRunStart {
   readonly minTurns: number
   readonly minMinutes: number
   readonly turnsAtStart: number
+  readonly triggerReason?: LearningTriggerReason
 }
 
 /** Self-contained completion receipt with counts and no user text or other chat identifiers. */

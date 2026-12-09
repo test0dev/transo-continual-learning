@@ -7,7 +7,8 @@ import { Session, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/d
 import { SessionQueryError, type SessionObservation, type SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import { WorkspaceId, type WorkspaceRegistry, type Workspace } from '@deepseek-ai/dsh-workspace'
 import ContinualLearning from '../src/index.ts'
-import type { LearningInputSlice, LearningMemoryChange, LearningRunId } from '../src/types.ts'
+import type { FileSystem } from '@deepseek-ai/dsh-fs'
+import type { LearningInputSlice, LearningMemoryChange, LearningRunEnd, LearningRunId } from '../src/types.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -66,6 +67,20 @@ function harness() {
       return { title: `Title ${id}`, eventSeq: SessionSeq(0), updatedAt: 1, messageSeqs: [], source: { kind: 'user' } }
     },
   }
+  const files = new Map<string, string>()
+  const resolvePath = (path: string, options?: { cwd?: string }) =>
+    options?.cwd === undefined ? path : `${options.cwd.replace(/\/$/u, '')}/${path}`
+  const fsMock = {
+    lstat: async (path: string, options?: { cwd?: string }) => {
+      const full = resolvePath(path, options)
+      return files.has(full) ? { type: 'file' as const } : undefined
+    },
+    resolve: async (path: string, options?: { cwd?: string }) => resolvePath(path, options),
+    contains: (root: string, target: string) => target.startsWith(`${root.replace(/\/$/u, '')}/`),
+    stat: async (target: string) => files.has(target) ? { type: 'file' as const, version: 'v1' } : undefined,
+    readBytes: async (target: string) => new TextEncoder().encode(files.get(target) ?? ''),
+  }
+  ctx.provide('fs', fsMock as unknown as FileSystem)
   // The query is persisted-only, so these assertions exercise the Host history path.
   ctx.provide('workspaceRegistry', registry as WorkspaceRegistry)
   ctx.provide('remoteAccess', access as Context['remoteAccess'])
@@ -81,8 +96,13 @@ function harness() {
     workspaceId: first, runId: 'run' as LearningRunId, type: 'user_preference', text: 'Keep English terms',
     generatedBy: { provider: 'test-provider', model: 'test-model' }, sources, ...override,
   }) })
+  const runEnd = (session: Session, override: Partial<LearningRunEnd> = {}) => ({ seq: appendPluginRecord(session, 'plugin:transo-continual-learning/end', {
+    runId: 'run' as LearningRunId, turn: 10, triggerSeq: SessionSeq(1), startedAt: 1000, finishedAt: 2000,
+    minTurns: 10, minMinutes: 120, turnsAtStart: 10, triggerReason: 'turns',
+    outcome: 'updated', pendingTurns: 0, addedPreferences: 1, addedFacts: 0, ...override,
+  }) })
   return {
-    service, one, two, other, first, second, records, denied, memberships, archived, afterRead, afterTitle, user, receipt, query,
+    service, one, two, other, first, second, records, denied, memberships, archived, afterRead, afterTitle, user, receipt, runEnd, files, query,
     disposeObservation,
   }
 }
@@ -178,4 +198,42 @@ it('rejects foreign receipts and malformed page cursors', async () => {
   const event = receipt(other, [], { workspaceId: second })
   await expect(service.auditSources({ workspaceId: first, sessionId: other.id, seq: event.seq })).rejects.toMatchObject({ code: 'session/not-found' })
   await expect(service.audit({ workspaceId: first, cursor: { time: -1, sessionId: other.id, seq: event.seq } })).rejects.toMatchObject({ code: 'gateway/bad-request' })
+})
+
+it('groups run end records with extracted receipts including unchanged and failed runs', async () => {
+  const { service, one, two, first, receipt, runEnd } = harness()
+  receipt(one, [], { runId: 'run-updated' as LearningRunId, text: 'Prefer pnpm build' })
+  runEnd(one, { runId: 'run-updated' as LearningRunId, finishedAt: 3000, outcome: 'updated', triggerReason: 'turns', addedPreferences: 1, addedFacts: 0 })
+  runEnd(two, { runId: 'run-unchanged' as LearningRunId, finishedAt: 2000, outcome: 'unchanged', triggerReason: 'interval', turnsAtStart: 3, addedPreferences: 0, addedFacts: 0 })
+  runEnd(two, { runId: 'run-failed' as LearningRunId, finishedAt: 1000, outcome: 'failed', errorCode: 'FS_SANDBOX_DENIED', turnsAtStart: 4, addedPreferences: 0, addedFacts: 0 })
+  const page = await service.audit({ workspaceId: first })
+  expect(page.runs?.map(run => [run.runId, run.outcome, run.triggerReason, run.items.length])).toEqual([
+    ['run-updated', 'updated', 'turns', 1],
+    ['run-unchanged', 'unchanged', 'interval', 0],
+    ['run-failed', 'failed', 'turns', 0],
+  ])
+  expect(page.runs?.[2]?.errorCode).toBe('FS_SANDBOX_DENIED')
+})
+
+it('reads managed AGENTS.local.md snapshot and enforces workspace access', async () => {
+  const { service, first, denied, files } = harness()
+  files.set('/workspace/first/AGENTS.local.md', [
+    '# Custom hand-written note',
+    '',
+    '<!-- continual-learning:begin -->',
+    '## Learned User Preferences',
+    '- Use pnpm for package management',
+    '',
+    '## Learned Workspace Facts',
+    '- Build output lives in lib/index.js',
+    '<!-- continual-learning:end -->',
+  ].join('\n'))
+  const snapshot = await service.memorySnapshot({ workspaceId: first })
+  expect(snapshot.exists).toBe(true)
+  expect(snapshot.preferences).toEqual(['Use pnpm for package management'])
+  expect(snapshot.facts).toEqual(['Build output lives in lib/index.js'])
+  expect(snapshot.rawMarkdown).toContain('<!-- continual-learning:begin -->')
+  expect(snapshot.rawMarkdown).not.toContain('Custom hand-written note')
+  denied.add(`workspace:${first}`)
+  await expect(service.memorySnapshot({ workspaceId: first })).rejects.toMatchObject({ code: 'workspace/not-found' })
 })

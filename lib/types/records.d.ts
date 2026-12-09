@@ -4,7 +4,7 @@ import type { SessionId, SessionSeq, SessionEvent } from '@deepseek-ai/dsh-sessi
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types';
 import type { LearningRunId } from './types.ts';
 declare const schemas: {
-    'plugin:transo-continual-learning/start': z.ZodObject<{
+    'plugin:transo-continual-learning/start': z.ZodPipe<z.ZodObject<{
         runId: z.ZodPipe<z.ZodString, z.ZodTransform<LearningRunId, string>>;
         turn: z.ZodNumber;
         triggerSeq: z.ZodPipe<z.ZodNumber, z.ZodTransform<SessionSeq, number>>;
@@ -12,7 +12,37 @@ declare const schemas: {
         minTurns: z.ZodNumber;
         minMinutes: z.ZodNumber;
         turnsAtStart: z.ZodNumber;
-    }, z.core.$strip>;
+        triggerReason: z.ZodOptional<z.ZodEnum<{
+            turns: "turns";
+            interval: "interval";
+        }>>;
+    }, z.core.$strip>, z.ZodTransform<{
+        runId: LearningRunId;
+        turn: number;
+        triggerSeq: SessionSeq;
+        startedAt: number;
+        minTurns: number;
+        minMinutes: number;
+        turnsAtStart: number;
+    } | {
+        triggerReason: "turns" | "interval";
+        runId: LearningRunId;
+        turn: number;
+        triggerSeq: SessionSeq;
+        startedAt: number;
+        minTurns: number;
+        minMinutes: number;
+        turnsAtStart: number;
+    }, {
+        runId: LearningRunId;
+        turn: number;
+        triggerSeq: SessionSeq;
+        startedAt: number;
+        minTurns: number;
+        minMinutes: number;
+        turnsAtStart: number;
+        triggerReason?: "turns" | "interval" | undefined;
+    }>>;
     'plugin:transo-continual-learning/end': z.ZodPipe<z.ZodObject<{
         runId: z.ZodPipe<z.ZodString, z.ZodTransform<LearningRunId, string>>;
         turn: z.ZodNumber;
@@ -21,6 +51,10 @@ declare const schemas: {
         minTurns: z.ZodNumber;
         minMinutes: z.ZodNumber;
         turnsAtStart: z.ZodNumber;
+        triggerReason: z.ZodOptional<z.ZodEnum<{
+            turns: "turns";
+            interval: "interval";
+        }>>;
         finishedAt: z.ZodNumber;
         outcome: z.ZodEnum<{
             updated: "updated";
@@ -33,20 +67,8 @@ declare const schemas: {
         addedFacts: z.ZodNumber;
         errorCode: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>, z.ZodTransform<{
-        runId: LearningRunId;
-        turn: number;
-        triggerSeq: SessionSeq;
-        startedAt: number;
-        minTurns: number;
-        minMinutes: number;
-        turnsAtStart: number;
-        finishedAt: number;
-        outcome: "updated" | "unchanged" | "failed" | "cancelled";
-        pendingTurns: number;
-        addedPreferences: number;
-        addedFacts: number;
-    } | {
-        errorCode: string;
+        errorCode?: string;
+        triggerReason?: "turns" | "interval";
         runId: LearningRunId;
         turn: number;
         triggerSeq: SessionSeq;
@@ -72,6 +94,7 @@ declare const schemas: {
         pendingTurns: number;
         addedPreferences: number;
         addedFacts: number;
+        triggerReason?: "turns" | "interval" | undefined;
         errorCode?: string | undefined;
     }>>;
     'plugin:transo-continual-learning/memory-change': z.ZodObject<{

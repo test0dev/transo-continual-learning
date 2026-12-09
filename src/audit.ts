@@ -1,4 +1,4 @@
-/** Permission-scoped reads of durable learning receipts and their original user messages. */
+/** Permission-scoped reads of durable learning receipts, run summaries, memory snapshots, and original user messages. */
 import type { Context } from '@deepseek-ai/cordis'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session'
 import { readLearningRecord } from './records.ts'
@@ -6,10 +6,15 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { redactSensitiveInput } from './learn.ts'
+import { LearningError, readMemory } from './memory-file.ts'
 import type {
   LearningAuditCursor, LearningAuditItem, LearningAuditPage, LearningAuditRequest,
-  LearningAuditSource, LearningAuditSourceRequest,
+  LearningAuditRun, LearningAuditSource, LearningAuditSourceRequest,
+  LearningMemorySnapshot, LearningMemorySnapshotRequest, LearningRunEnd,
 } from './types.ts'
+
+const BEGIN = '<!-- continual-learning:begin -->'
+const END = '<!-- continual-learning:end -->'
 
 function workspace(ctx: Context, workspaceId: WorkspaceId) {
   const current = ctx.workspaceRegistry.get(workspaceId)
@@ -34,11 +39,66 @@ function order(a: LearningAuditCursor, b: LearningAuditCursor): number {
   return b.time - a.time || (a.sessionId === b.sessionId ? b.seq - a.seq : a.sessionId < b.sessionId ? 1 : -1)
 }
 
+function buildAuditRuns(
+  items: readonly LearningAuditItem[],
+  endRecords: readonly { sessionId: SessionId; data: LearningRunEnd }[],
+): LearningAuditRun[] {
+  const itemsByRun = new Map<string, LearningAuditItem[]>()
+  for (const item of items) {
+    const key = String(item.runId)
+    const bucket = itemsByRun.get(key)
+    if (bucket === undefined) itemsByRun.set(key, [item])
+    else bucket.push(item)
+  }
+  const runs: LearningAuditRun[] = []
+  const seenRuns = new Set<string>()
+  for (const record of endRecords) {
+    const key = String(record.data.runId)
+    if (seenRuns.has(key)) continue
+    seenRuns.add(key)
+    const runItems = (itemsByRun.get(key) ?? []).slice().sort(order)
+    if (record.data.outcome === 'cancelled' && runItems.length === 0) continue
+    runs.push({
+      runId: record.data.runId,
+      startedAt: record.data.startedAt,
+      finishedAt: record.data.finishedAt,
+      outcome: record.data.outcome,
+      turnsReviewed: record.data.turnsAtStart,
+      minTurns: record.data.minTurns,
+      minMinutes: record.data.minMinutes,
+      ...record.data.triggerReason === undefined ? {} : { triggerReason: record.data.triggerReason },
+      addedPreferences: record.data.addedPreferences,
+      addedFacts: record.data.addedFacts,
+      ...record.data.errorCode === undefined ? {} : { errorCode: record.data.errorCode },
+      items: runItems,
+    })
+  }
+  for (const [key, bucket] of itemsByRun) {
+    if (seenRuns.has(key)) continue
+    const sorted = bucket.slice().sort(order)
+    const newest = sorted[0]
+    if (newest === undefined) continue
+    runs.push({
+      runId: newest.runId,
+      startedAt: newest.time,
+      finishedAt: newest.time,
+      outcome: 'updated',
+      turnsReviewed: 0,
+      minTurns: 0,
+      minMinutes: 0,
+      addedPreferences: sorted.filter(item => item.type === 'user_preference').length,
+      addedFacts: sorted.filter(item => item.type === 'workspace_fact').length,
+      items: sorted,
+    })
+  }
+  return runs.sort((a, b) => b.finishedAt - a.finishedAt || (a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0)).slice(0, 50)
+}
+
 /**
- * Page through newly committed memory receipts in readable chats of one workspace.
+ * Page through newly committed memory receipts and grouped run summaries in readable chats of one workspace.
  * @param ctx - workspace membership, exact session history and caller access services.
  * @param request - workspace and an optional exclusive newest-first receipt cursor.
- * @returns at most twenty receipts and a cursor when older records remain.
+ * @returns at most twenty receipts, grouped run history on initial page, and a cursor when older records remain.
  */
 export async function readLearningAudit(ctx: Context, request: LearningAuditRequest): Promise<LearningAuditPage> {
   const current = workspace(ctx, request.workspaceId)
@@ -47,6 +107,10 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
     throw new RemoteError('gateway/bad-request', 'Invalid learning audit cursor', {})
   }
   const items: LearningAuditItem[] = []
+  const allItemsForRuns: LearningAuditItem[] = []
+  const endRecords: { sessionId: SessionId; data: LearningRunEnd }[] = []
+  const includeRuns = request.cursor === undefined
+
   for (const sessionId of new Set(current.sessionIds)) {
     if (!readable(ctx, request.workspaceId, sessionId)) continue
     try {
@@ -55,13 +119,18 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
       const candidates: LearningAuditItem[] = []
       for (const raw of observation.events) {
         const event = pluginRecordOf(raw) === undefined ? undefined : readLearningRecord(raw)
-        if (event === undefined) continue
-        if (event.seq < observation.inheritedEventCount || event.type !== 'plugin:transo-continual-learning/memory-change'
+        if (event === undefined || event.seq < observation.inheritedEventCount) continue
+        if (includeRuns && event.type === 'plugin:transo-continual-learning/end') {
+          endRecords.push({ sessionId, data: event.data })
+          continue
+        }
+        if (event.type !== 'plugin:transo-continual-learning/memory-change'
           || event.data.workspaceId !== request.workspaceId) continue
         const item: LearningAuditItem = {
           sessionId, seq: event.seq, time: event.time, runId: event.data.runId,
           type: event.data.type, text: event.data.text, generatedBy: { ...event.data.generatedBy },
         }
+        if (includeRuns) allItemsForRuns.push(item)
         if (request.cursor !== undefined && order(item, request.cursor) <= 0) continue
         candidates.push(item)
         candidates.sort(order)
@@ -77,10 +146,52 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
   const visible = items.filter(item => readable(ctx, request.workspaceId, item.sessionId)).sort(order)
   const page = visible.slice(0, 20)
   const last = page.at(-1)
+  const runs = includeRuns
+    ? buildAuditRuns(
+        allItemsForRuns.filter(item => readable(ctx, request.workspaceId, item.sessionId)),
+        endRecords.filter(record => readable(ctx, request.workspaceId, record.sessionId)),
+      )
+    : undefined
   return {
     items: page,
+    ...runs === undefined ? {} : { runs },
     ...visible.length > page.length && last !== undefined
       ? { nextCursor: { time: last.time, sessionId: last.sessionId, seq: last.seq } } : {},
+  }
+}
+
+/**
+ * Read the current managed continual-learning section from AGENTS.local.md for one accessible workspace.
+ * @param ctx - workspace registry, filesystem and caller access services.
+ * @param request - target workspace identity.
+ * @param maxInputBytes - whole-file UTF-8 read bound.
+ * @returns active preferences, workspace facts, and managed Markdown slice.
+ */
+export async function readLearningMemorySnapshot(
+  ctx: Context,
+  request: LearningMemorySnapshotRequest,
+  maxInputBytes: number,
+): Promise<LearningMemorySnapshot> {
+  const current = workspace(ctx, request.workspaceId)
+  const controller = new AbortController()
+  try {
+    const snapshot = await readMemory(ctx.fs, current.path, maxInputBytes, controller.signal)
+    const start = snapshot.original.indexOf(BEGIN)
+    const finish = snapshot.original.indexOf(END)
+    const rawMarkdown = start >= 0 && finish >= start
+      ? snapshot.original.slice(start, finish + END.length)
+      : ''
+    return {
+      preferences: [...snapshot.memory.preferences],
+      facts: [...snapshot.memory.facts],
+      rawMarkdown,
+      exists: snapshot.original.length > 0 && rawMarkdown.length > 0,
+    }
+  } catch (error: unknown) {
+    if (error instanceof LearningError) {
+      throw new RemoteError('gateway/bad-request', error.message, {})
+    }
+    throw error
   }
 }
 

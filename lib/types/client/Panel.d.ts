@@ -25,9 +25,9 @@ export interface LearningInjected {
 /** Slot-derived controls and localized copy. */
 export type LearningPanelProps = PropsRuntime<'schedule.manager.extensions'> & InjectFace<LearningInjected> & PropsLocale<'continualLearning'>;
 /**
- * Render independent learning settings for each user workspace.
+ * Render workspace-scoped continual-learning settings, Audit Log, and active AGENTS.local.md memory.
  * @param props - framework-bound catalog, actions, and dictionary.
- * @returns workspace controls with retained rows on query failure.
+ * @returns streamlined continual-learning panel.
  */
 export declare function LearningPanel({ useLearning, useAudit, auditActions, refresh, update, t, standalone }: LearningPanelProps & {
     standalone?: boolean;

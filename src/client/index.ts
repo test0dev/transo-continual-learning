@@ -35,6 +35,11 @@ function registerUi(ctx: Context): void {
       if (!result.ok) throw result.error
       return result.value
     },
+    memorySnapshot: async (request) => {
+      const result = await ctx.remote.continualLearning.memorySnapshot(request)
+      if (!result.ok) throw result.error
+      return result.value
+    },
   })
   const catalog = createLearningSource({
     catalog: () => ctx.remote.continualLearning.catalog(),

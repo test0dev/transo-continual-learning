@@ -107,4 +107,31 @@ describe('lazy audit histories', () => {
     expect(view.audit).toHaveBeenCalledTimes(count)
     view.dispose()
   })
+
+  it('loads and refreshes workspace memory snapshots when requested', async () => {
+    const audit = vi.fn(async (): Promise<LearningAuditPage> => ({ items: [item(1)], runs: [] }))
+    const auditSources = vi.fn(async () => [])
+    const memorySnapshot = vi.fn(async () => ({
+      preferences: ['Use pnpm'],
+      facts: ['Output in lib/index.js'],
+      rawMarkdown: '<!-- continual-learning:begin -->\n<!-- continual-learning:end -->',
+      exists: true,
+    }))
+    const view = createAuditSource({ audit, auditSources, memorySnapshot })
+    const dispose = view.source.subscribe(() => {})
+    await view.actions.loadMemory?.(workspace)
+    expect(memorySnapshot).toHaveBeenCalledExactlyOnceWith({ workspaceId: workspace })
+    expect(view.source.getSnapshot()[workspace]?.memory).toMatchObject({
+      loading: false,
+      error: false,
+      data: { preferences: ['Use pnpm'], facts: ['Output in lib/index.js'], exists: true },
+    })
+    memorySnapshot.mockRejectedValueOnce(new Error('fs error'))
+    await view.actions.loadMemory?.(workspace)
+    expect(view.source.getSnapshot()[workspace]?.memory).toMatchObject({
+      loading: false,
+      error: true,
+    })
+    dispose()
+  })
 })

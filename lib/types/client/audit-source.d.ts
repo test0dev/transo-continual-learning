@@ -1,20 +1,28 @@
-/** Lazy workspace audit queries with stale-response retirement and scoped invalidation. */
+/** Lazy workspace audit queries and memory snapshots with stale-response retirement and scoped invalidation. */
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots';
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types';
-import type { LearningAuditCursor, LearningAuditItem, LearningAuditPage, LearningAuditSource } from '../types.ts';
+import type { LearningAuditCursor, LearningAuditItem, LearningAuditPage, LearningAuditRun, LearningAuditSource, LearningMemorySnapshot, LearningMemorySnapshotRequest } from '../types.ts';
 /** Loaded source fragments for a single persisted memory receipt. */
 export interface AuditSourcesState {
     readonly loading: boolean;
     readonly error: boolean;
     readonly items: readonly LearningAuditSource[];
 }
-/** One expanded workspace's audit history and selected source fragments. */
+/** Loaded AGENTS.local.md managed memory snapshot for one workspace. */
+export interface MemorySnapshotState {
+    readonly loading: boolean;
+    readonly error: boolean;
+    readonly data?: LearningMemorySnapshot;
+}
+/** One workspace's audit history, grouped runs, memory snapshot, and selected source fragments. */
 export interface AuditWorkspaceState {
     readonly loading: boolean;
     readonly error: boolean;
     readonly items: readonly LearningAuditItem[];
+    readonly runs?: readonly LearningAuditRun[];
     readonly nextCursor?: LearningAuditCursor;
     readonly sources: Readonly<Record<string, AuditSourcesState>>;
+    readonly memory?: MemorySnapshotState;
 }
 /** Open workspace histories, keyed by workspace identity. */
 export type AuditSnapshot = Readonly<Record<string, AuditWorkspaceState>>;
@@ -29,8 +37,9 @@ export interface AuditDependencies {
         sessionId: LearningAuditItem['sessionId'];
         seq: LearningAuditItem['seq'];
     }) => Promise<LearningAuditSource[]>;
+    readonly memorySnapshot?: (request: LearningMemorySnapshotRequest) => Promise<LearningMemorySnapshot>;
 }
-/** UI actions on the currently open histories. */
+/** UI actions on workspace audit logs and memory snapshots. */
 export interface AuditActions {
     readonly open: (workspaceId: WorkspaceId) => Promise<void>;
     readonly close: (workspaceId: WorkspaceId) => void;
@@ -38,6 +47,7 @@ export interface AuditActions {
     readonly retry: (workspaceId: WorkspaceId) => Promise<void>;
     readonly showSources: (workspaceId: WorkspaceId, item: LearningAuditItem) => Promise<void>;
     readonly hideSources: (workspaceId: WorkspaceId, item: LearningAuditItem) => void;
+    readonly loadMemory?: (workspaceId: WorkspaceId) => Promise<void>;
 }
 /**
  * Create one lazy audit source for this mounted plugin lifetime.

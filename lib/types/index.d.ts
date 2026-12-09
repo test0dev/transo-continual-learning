@@ -3,7 +3,7 @@ import { Context, Service } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { type LearnConfig } from './learn.ts';
-import type { LearningAuditPage, LearningAuditRequest, LearningAuditSource, LearningAuditSourceRequest, LearningUpdate, LearningWorkspace } from './types.ts';
+import type { LearningAuditPage, LearningAuditRequest, LearningAuditSource, LearningAuditSourceRequest, LearningMemorySnapshot, LearningMemorySnapshotRequest, LearningUpdate, LearningWorkspace } from './types.ts';
 export type { LearningUpdate, LearningWorkspace } from './types.ts';
 /** Initial workspace cadence and limits for each auxiliary model call. */
 export interface Config extends LearnConfig {
@@ -48,6 +48,12 @@ export default class ContinualLearning extends TypertRemoteService {
      * @returns bounded redacted excerpts, with unavailable sources carrying no identity.
      */
     auditSources(request: LearningAuditSourceRequest): Promise<LearningAuditSource[]>;
+    /**
+     * Read the current managed continual-learning memory block from AGENTS.local.md.
+     * @param request - workspace identity.
+     * @returns active preferences, workspace facts, and raw managed Markdown block.
+     */
+    memorySnapshot(request: LearningMemorySnapshotRequest): Promise<LearningMemorySnapshot>;
     /**
      * Notify an observer once attached and whenever workspace learning changes.
      * Coalesces unread notifications. Aborting releases the event subscription.

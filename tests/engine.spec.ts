@@ -101,20 +101,30 @@ describe('workspace user-message learning', () => {
     expect(request.texts).toEqual(['Use short titles', 'Prefer descriptive titles', 'Correction: keep titles under eight words'])
     expect(request.sources.map(source => source.sessionId)).toEqual([one.id, two.id, one.id])
   })
-  it('requires the interval as well as turns and only checks on a human completion', async () => {
+  it('triggers on either turns OR interval (with at least 1 human turn) and ignores synthetic events', async () => {
     const { engine, learn, one } = await harness()
     turn(one, 'First'); turn(one, 'Second')
     await vi.waitFor(() => { expect(learn).toHaveBeenCalledTimes(1) }); await idle(engine)
-    turn(one, 'Third'); turn(one, 'Fourth'); await idle(engine)
-    expect(learn).toHaveBeenCalledTimes(1)
+    const firstEnd = one.snapshotEvents().flatMap(event => readLearningRecord(event) ?? []).find(event => event.type === 'plugin:transo-continual-learning/end')
+    expect(firstEnd).toMatchObject({ data: { triggerReason: 'turns' } })
+
+    // Reaches minTurns again immediately before minMinutes elapses (OR semantics).
+    turn(one, 'Third'); turn(one, 'Fourth')
+    await vi.waitFor(() => { expect(learn).toHaveBeenCalledTimes(2) }); await idle(engine)
+
+    // After interval elapses, 0 pending turns or synthetic turns do not trigger.
     const now = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
     await idle(engine)
-    expect(learn).toHaveBeenCalledTimes(1)
+    expect(learn).toHaveBeenCalledTimes(2)
     turn(one, 'Timer event', true); await idle(engine)
-    expect(learn).toHaveBeenCalledTimes(1)
+    expect(learn).toHaveBeenCalledTimes(2)
+
+    // A single human turn after interval elapses triggers with triggerReason: 'interval'.
     turn(one, 'Fifth')
-    await vi.waitFor(() => { expect(learn).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => { expect(learn).toHaveBeenCalledTimes(3) }); await idle(engine)
+    const ends = one.snapshotEvents().flatMap(event => readLearningRecord(event) ?? []).filter(event => event.type === 'plugin:transo-continual-learning/end')
+    expect(ends.at(-1)).toMatchObject({ data: { triggerReason: 'interval', turnsAtStart: 1 } })
   })
   it('retains progress on configuration changes and rejects stale config revisions', async () => {
     const { engine, one } = await harness()

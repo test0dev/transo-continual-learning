@@ -5,13 +5,14 @@ import type {
   TypertRemoteInfo,
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
-import type { LearningAuditPage, LearningAuditRequest, LearningAuditSource, LearningAuditSourceRequest, LearningUpdate, LearningWorkspace } from '@deepseek-ai/dsh-transo-continual-learning/types'
+import type { LearningAuditPage, LearningAuditRequest, LearningAuditSource, LearningAuditSourceRequest, LearningMemorySnapshot, LearningMemorySnapshotRequest, LearningUpdate, LearningWorkspace } from '@deepseek-ai/dsh-transo-continual-learning/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$636f6e74696e75616c4c6561726e696e67 {
     audit: (request: LearningAuditRequest) => Promise<RemoteResult<LearningAuditPage>>
     auditSources: (request: LearningAuditSourceRequest) => Promise<RemoteResult<LearningAuditSource[]>>
     catalog: () => Promise<RemoteResult<{ workspaces: LearningWorkspace[]; }>>
+    memorySnapshot: (request: LearningMemorySnapshotRequest) => Promise<RemoteResult<LearningMemorySnapshot>>
     update: (request: LearningUpdate) => Promise<RemoteResult<LearningWorkspace>>
     watchChanges: (signal?: AbortSignal) => RemoteStreamHandle<'changed', never>
   }
@@ -19,6 +20,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'continualLearning/audit': (request: LearningAuditRequest) => Promise<RemoteResult<LearningAuditPage>>
     'continualLearning/auditSources': (request: LearningAuditSourceRequest) => Promise<RemoteResult<LearningAuditSource[]>>
     'continualLearning/catalog': () => Promise<RemoteResult<{ workspaces: LearningWorkspace[]; }>>
+    'continualLearning/memorySnapshot': (request: LearningMemorySnapshotRequest) => Promise<RemoteResult<LearningMemorySnapshot>>
     'continualLearning/update': (request: LearningUpdate) => Promise<RemoteResult<LearningWorkspace>>
     'continualLearning/watchChanges': (signal?: AbortSignal) => RemoteStreamHandle<'changed', never>
   }
@@ -31,6 +33,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'continualLearning/audit': TypertRemoteMethod<{ readonly 'request': LearningAuditRequest }, LearningAuditPage>
   readonly 'continualLearning/auditSources': TypertRemoteMethod<{ readonly 'request': LearningAuditSourceRequest }, LearningAuditSource[]>
   readonly 'continualLearning/catalog': TypertRemoteMethod<{  }, { workspaces: LearningWorkspace[]; }>
+  readonly 'continualLearning/memorySnapshot': TypertRemoteMethod<{ readonly 'request': LearningMemorySnapshotRequest }, LearningMemorySnapshot>
   readonly 'continualLearning/update': TypertRemoteMethod<{ readonly 'request': LearningUpdate }, LearningWorkspace>
   readonly 'continualLearning/watchChanges': TypertRemoteMethod<{  }, 'changed', 'stream'>
 }>

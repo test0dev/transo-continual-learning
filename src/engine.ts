@@ -8,7 +8,7 @@ import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import type { LearnRequest, LearnResult } from './learn.ts'
-import type { LearningRunId, LearningRunStart, LearningRunEnd, LearningUpdate, LearningWorkspace } from './types.ts'
+import type { LearningRunId, LearningRunStart, LearningRunEnd, LearningTriggerReason, LearningUpdate, LearningWorkspace } from './types.ts'
 
 const reference = z.object({ sessionId: z.string(), seq: z.number().int().nonnegative() })
 const recordSchema = z.object({
@@ -131,16 +131,22 @@ export async function installEngine(
   }
   const launch = (workspace: Workspace, session: Session, trigger: SessionEvent<'turn/end'>): void => {
     const batch = table.get(workspace.id)
-    if (batch === undefined || !batch.enabled || active.has(workspace.id) || batch.turns < batch.minTurns) return
-    if (batch.lastRunAt !== undefined && Date.now() - batch.lastRunAt < batch.minMinutes * 60_000) return
+    if (batch === undefined || !batch.enabled || active.has(workspace.id) || batch.turns < 1) return
+    const now = Date.now()
+    const reachedTurns = batch.turns >= batch.minTurns
+    const referenceTime = batch.lastRunAt ?? batch.activatedAt
+    const reachedInterval = now - referenceTime >= batch.minMinutes * 60_000
+    if (!reachedTurns && !reachedInterval) return
+    const triggerReason: LearningTriggerReason = reachedTurns ? 'turns' : 'interval'
     const start: LearningRunStart = {
       runId: brandString<LearningRunId>(randomUUID()),
       turn: trigger.data.turn,
       triggerSeq: trigger.seq,
-      startedAt: Date.now(),
+      startedAt: now,
       minTurns: batch.minTurns,
       minMinutes: batch.minMinutes,
       turnsAtStart: batch.turns,
+      triggerReason,
     }
     appendPluginRecord(session, 'plugin:transo-continual-learning/start', start)
     const controller = new AbortController()

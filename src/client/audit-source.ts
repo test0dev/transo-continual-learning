@@ -1,7 +1,10 @@
-/** Lazy workspace audit queries with stale-response retirement and scoped invalidation. */
+/** Lazy workspace audit queries and memory snapshots with stale-response retirement and scoped invalidation. */
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { LearningAuditCursor, LearningAuditItem, LearningAuditPage, LearningAuditSource } from '../types.ts'
+import type {
+  LearningAuditCursor, LearningAuditItem, LearningAuditPage, LearningAuditRun,
+  LearningAuditSource, LearningMemorySnapshot, LearningMemorySnapshotRequest,
+} from '../types.ts'
 
 /** Loaded source fragments for a single persisted memory receipt. */
 export interface AuditSourcesState {
@@ -10,13 +13,22 @@ export interface AuditSourcesState {
   readonly items: readonly LearningAuditSource[]
 }
 
-/** One expanded workspace's audit history and selected source fragments. */
+/** Loaded AGENTS.local.md managed memory snapshot for one workspace. */
+export interface MemorySnapshotState {
+  readonly loading: boolean
+  readonly error: boolean
+  readonly data?: LearningMemorySnapshot
+}
+
+/** One workspace's audit history, grouped runs, memory snapshot, and selected source fragments. */
 export interface AuditWorkspaceState {
   readonly loading: boolean
   readonly error: boolean
   readonly items: readonly LearningAuditItem[]
+  readonly runs?: readonly LearningAuditRun[]
   readonly nextCursor?: LearningAuditCursor
   readonly sources: Readonly<Record<string, AuditSourcesState>>
+  readonly memory?: MemorySnapshotState
 }
 
 /** Open workspace histories, keyed by workspace identity. */
@@ -26,9 +38,10 @@ export type AuditSnapshot = Readonly<Record<string, AuditWorkspaceState>>
 export interface AuditDependencies {
   readonly audit: (request: { workspaceId: WorkspaceId; cursor?: LearningAuditCursor }) => Promise<LearningAuditPage>
   readonly auditSources: (request: { workspaceId: WorkspaceId; sessionId: LearningAuditItem['sessionId']; seq: LearningAuditItem['seq'] }) => Promise<LearningAuditSource[]>
+  readonly memorySnapshot?: (request: LearningMemorySnapshotRequest) => Promise<LearningMemorySnapshot>
 }
 
-/** UI actions on the currently open histories. */
+/** UI actions on workspace audit logs and memory snapshots. */
 export interface AuditActions {
   readonly open: (workspaceId: WorkspaceId) => Promise<void>
   readonly close: (workspaceId: WorkspaceId) => void
@@ -36,6 +49,7 @@ export interface AuditActions {
   readonly retry: (workspaceId: WorkspaceId) => Promise<void>
   readonly showSources: (workspaceId: WorkspaceId, item: LearningAuditItem) => Promise<void>
   readonly hideSources: (workspaceId: WorkspaceId, item: LearningAuditItem) => void
+  readonly loadMemory?: (workspaceId: WorkspaceId) => Promise<void>
 }
 
 /**
@@ -58,13 +72,45 @@ export function createAuditSource(deps: AuditDependencies): {
     for (const listener of listeners) listener()
   }
   const receiptKey = (item: LearningAuditItem): string => `${item.sessionId}:${item.seq}`
+
+  const readMemory = async (workspaceId: WorkspaceId): Promise<void> => {
+    if (deps.memorySnapshot === undefined) return
+    const key = `${workspaceId}:memory`
+    const current = version(key)
+    const before = snapshot[workspaceId] ?? { items: [], sources: {}, loading: false, error: false }
+    publish(workspaceId, {
+      ...before,
+      memory: { loading: true, error: false, ...before.memory?.data === undefined ? {} : { data: before.memory.data } },
+    })
+    try {
+      const data = await deps.memorySnapshot({ workspaceId })
+      const latest = snapshot[workspaceId]
+      if (versions.get(key) !== current || latest === undefined) return
+      publish(workspaceId, { ...latest, memory: { loading: false, error: false, data } })
+    } catch (_error: unknown) {
+      const latest = snapshot[workspaceId]
+      if (versions.get(key) !== current || latest === undefined) return
+      publish(workspaceId, {
+        ...latest,
+        memory: { loading: false, error: true, ...latest.memory?.data === undefined ? {} : { data: latest.memory.data } },
+      })
+    }
+  }
+
   const read = async (workspaceId: WorkspaceId, cursor?: LearningAuditCursor): Promise<void> => {
     const key = String(workspaceId)
     const current = version(key)
     if (cursor === undefined) version(`${workspaceId}:sources`)
     const before = snapshot[workspaceId] ?? { items: [], sources: {}, loading: false, error: false }
     publish(workspaceId, cursor === undefined
-      ? { items: before.items, sources: {}, loading: true, error: false }
+      ? {
+          items: before.items,
+          ...before.runs === undefined ? {} : { runs: before.runs },
+          ...before.memory === undefined ? {} : { memory: before.memory },
+          sources: {},
+          loading: true,
+          error: false,
+        }
       : { ...before, loading: true, error: false })
     try {
       const page = await deps.audit({ workspaceId, ...cursor === undefined ? {} : { cursor } })
@@ -72,8 +118,14 @@ export function createAuditSource(deps: AuditDependencies): {
       if (versions.get(key) !== current || latest === undefined) return
       const known = new Set(before.items.map(receiptKey))
       const items = cursor === undefined ? page.items : [...before.items, ...page.items.filter(item => !known.has(receiptKey(item)))]
+      const runs = cursor === undefined ? page.runs : latest.runs
       publish(workspaceId, {
-        items, sources: latest.sources, loading: false, error: false,
+        items,
+        ...runs === undefined ? {} : { runs },
+        ...latest.memory === undefined ? {} : { memory: latest.memory },
+        sources: latest.sources,
+        loading: false,
+        error: false,
         ...page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor },
       })
     } catch (error: unknown) {
@@ -89,17 +141,22 @@ export function createAuditSource(deps: AuditDependencies): {
       }
     }
   }
+
   const invalidate = (): void => {
     for (const identity of Object.keys(snapshot)) {
       const workspaceId = identity as WorkspaceId
+      const hadMemory = snapshot[workspaceId]?.memory !== undefined
       publish(workspaceId, { items: [], sources: {}, loading: false, error: false })
       void read(workspaceId)
+      if (hadMemory) void readMemory(workspaceId)
     }
   }
+
   const actions: AuditActions = {
     open: workspaceId => read(workspaceId),
     close: (workspaceId) => {
       version(String(workspaceId))
+      version(`${workspaceId}:memory`)
       const { [workspaceId]: _removed, ...next } = snapshot
       snapshot = next
       for (const listener of listeners) listener()
@@ -114,6 +171,7 @@ export function createAuditSource(deps: AuditDependencies): {
       if (row === undefined || row.loading) return
       await read(workspaceId, row.nextCursor)
     },
+    loadMemory: workspaceId => readMemory(workspaceId),
     showSources: async (workspaceId, item) => {
       const row = snapshot[workspaceId]
       if (row === undefined) return
@@ -143,6 +201,7 @@ export function createAuditSource(deps: AuditDependencies): {
       publish(workspaceId, { ...row, sources })
     },
   }
+
   return {
     actions,
     invalidate,
