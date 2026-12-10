@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode, useSyncExternalStore } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { allowAllAccess, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
+import { createAuditSource } from '../src/client/audit-source.ts'
 import { LearningPanel, type LearningPanelProps } from '../src/client/Panel.tsx'
 import { en, zh } from '../src/client/locales.ts'
-import type { LearningWorkspace } from '../src/types.ts'
+import type { LearningRunId, LearningWorkspace } from '../src/types.ts'
 
 const workspace = (workspaceId: string): LearningWorkspace => ({
   workspaceId: workspaceId as WorkspaceId,
@@ -131,5 +134,41 @@ describe('streamlined continual-learning panel', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh.save })) })
     expect(screen.getByLabelText<HTMLInputElement>(zh.turns).value).toBe('2')
     expect(screen.getByRole('alert').textContent).toContain(zh.saveError)
+  })
+
+  it('retains loaded audit history under React StrictMode remounts', async () => {
+    const audit = vi.fn(async () => ({
+      items: [{
+        sessionId: 'chat-1' as SessionId,
+        seq: 1 as SessionSeq,
+        time: 1000,
+        runId: 'run-strict' as LearningRunId,
+        type: 'user_preference' as const,
+        text: 'Use pnpm in StrictMode',
+        generatedBy: { provider: 'openai', model: 'gpt-test' },
+      }],
+    }))
+    const store = createAuditSource({ audit, auditSources: vi.fn(async () => []) })
+    const rows = [workspace('论文阅读')]
+    const props: LearningPanelProps = {
+      ...allowAllAccess,
+      usePanelInfo: select => select({ activePanelId: null }),
+      useSessions: select => select({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }),
+      useWorkspaces: select => select({ items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }),
+      useSessionStatus: select => select(new Map()),
+      useSessionRetainInfo: () => undefined,
+      useResource: () => { throw new Error('Learning settings do not load document resources') },
+      useContextMenu: contextMenuHook(),
+      useLearning: select => select({ workspaces: rows, loading: false, error: false }),
+      useAudit: select => select(useSyncExternalStore(store.source.subscribe, store.source.getSnapshot)),
+      auditActions: store.actions,
+      refresh: async () => {},
+      update: async () => true,
+      t: makeTranslate(zh),
+    }
+    render(<StrictMode><LearningPanel {...props} /></StrictMode>)
+    await waitFor(() => {
+      expect(screen.getByText('Use pnpm in StrictMode')).toBeTruthy()
+    })
   })
 })

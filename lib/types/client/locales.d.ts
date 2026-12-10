@@ -25,7 +25,7 @@ export declare const en: {
     readonly unchanged: "Last run found no new memory";
     readonly failed: "Last learning run failed";
     readonly permissionDenied: "The current session's file permissions do not allow writing AGENTS.local.md.";
-    readonly failedRetained: "Pending turns were safely retained and will retry automatically.";
+    readonly failedRetained: "Pending turns were safely retained and will retry automatically after your next turn.";
     readonly pending: "No learning runs yet";
     readonly save: "Save";
     readonly saving: "Saving…";

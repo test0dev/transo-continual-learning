@@ -87,12 +87,16 @@ export function createAuditSource(deps: AuditDependencies): {
       const latest = snapshot[workspaceId]
       if (versions.get(key) !== current || latest === undefined) return
       publish(workspaceId, { ...latest, memory: { loading: false, error: false, data } })
-    } catch (_error: unknown) {
+    } catch (error: unknown) {
       const latest = snapshot[workspaceId]
       if (versions.get(key) !== current || latest === undefined) return
+      const denied = typeof error === 'object' && error !== null && 'code' in error
+        && ['remote-access/denied', 'workspace/not-found', 'session/not-found'].includes(String(error.code))
       publish(workspaceId, {
         ...latest,
-        memory: { loading: false, error: true, ...latest.memory?.data === undefined ? {} : { data: latest.memory.data } },
+        memory: denied
+          ? { loading: false, error: true }
+          : { loading: false, error: true, ...latest.memory?.data === undefined ? {} : { data: latest.memory.data } },
       })
     }
   }
@@ -118,7 +122,15 @@ export function createAuditSource(deps: AuditDependencies): {
       if (versions.get(key) !== current || latest === undefined) return
       const known = new Set(before.items.map(receiptKey))
       const items = cursor === undefined ? page.items : [...before.items, ...page.items.filter(item => !known.has(receiptKey(item)))]
-      const runs = cursor === undefined ? page.runs : latest.runs
+      const runs = cursor === undefined
+        ? page.runs
+        : page.runs === undefined
+          ? latest.runs
+          : (() => {
+              const previous = latest.runs ?? []
+              const knownRuns = new Set(previous.map(run => String(run.runId)))
+              return [...previous, ...page.runs.filter(run => !knownRuns.has(String(run.runId)))]
+            })()
       publish(workspaceId, {
         items,
         ...runs === undefined ? {} : { runs },

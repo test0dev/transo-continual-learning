@@ -63,7 +63,7 @@ function MemoryColumn({ workspaceId, title, type, bullets, lookup, state, action
 export function MemoryView({ workspaceId, state, actions, t }: MemoryViewProps) {
   const [showRaw, setShowRaw] = useState(false)
   const memory = state.memory
-  const data = memory?.data
+  const data = memory?.error ? undefined : memory?.data
 
   const receiptLookup = useMemo(() => {
     const map = new Map<string, LearningAuditItem>()

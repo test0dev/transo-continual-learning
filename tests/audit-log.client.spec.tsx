@@ -114,3 +114,31 @@ it('renders current memory columns, toggles raw markdown, and opens matched rece
   fireEvent.click(screen.getByRole('button', { name: zh['audit.sources'] }))
   expect(actions.showSources).toHaveBeenCalledExactlyOnceWith('reading', item)
 })
+
+it('hides stale memory content when memory snapshot reports an error', () => {
+  const actions = {
+    open: vi.fn(async () => {}), close: vi.fn(), loadMore: vi.fn(async () => {}), retry: vi.fn(async () => {}),
+    showSources: vi.fn(async () => {}), hideSources: vi.fn(), loadMemory: vi.fn(async () => {}),
+  }
+  const state: AuditWorkspaceState = {
+    items: [],
+    sources: {},
+    loading: false,
+    error: false,
+    memory: {
+      loading: false,
+      error: true,
+      data: {
+        preferences: ['Secret preference'],
+        facts: ['Secret fact'],
+        rawMarkdown: '<!-- continual-learning:begin -->\n- Secret preference\n<!-- continual-learning:end -->',
+        exists: true,
+      },
+    },
+  }
+  render(<MemoryView workspaceId={'reading' as WorkspaceId} state={state} actions={actions} t={makeTranslate(zh)} />)
+  expect(screen.getByRole('alert').textContent).toContain(zh['memory.loadError'])
+  expect(screen.queryByText('Secret preference')).toBeNull()
+  expect(screen.queryByText('Secret fact')).toBeNull()
+  expect(screen.queryByRole('button', { name: zh['memory.showRaw'] })).toBeNull()
+})

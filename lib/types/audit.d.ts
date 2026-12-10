@@ -5,7 +5,7 @@ import type { LearningAuditPage, LearningAuditRequest, LearningAuditSource, Lear
  * Page through newly committed memory receipts and grouped run summaries in readable chats of one workspace.
  * @param ctx - workspace membership, exact session history and caller access services.
  * @param request - workspace and an optional exclusive newest-first receipt cursor.
- * @returns at most twenty receipts, grouped run history on initial page, and a cursor when older records remain.
+ * @returns at most twenty receipts and twenty grouped runs per page, with a cursor when older records remain.
  */
 export declare function readLearningAudit(ctx: Context, request: LearningAuditRequest): Promise<LearningAuditPage>;
 /**

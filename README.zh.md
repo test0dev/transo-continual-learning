@@ -24,7 +24,7 @@ kind: "package-bundle"
 
 Desktop 通过 Transo 插件注册表内置此私有包。把仓库放在 Harness 工作区的 `packages/biotech/transo-continual-learning`，执行 `pnpm install` 和宿主产物构建，再运行 `pnpm --filter @deepseek-ai/dsh-transo-continual-learning run build`。此包本身是 bundle；将包名加入 Web profile 的 bundles，或显式传入其 `cordis.patch.yml`，均从同一包挂载 Host 服务和浏览器界面。
 
-自动化任务页显示每个工作区的开关、已完成回合数、学习频率、进度和审计日志。默认阈值为十个回合及 120 分钟。部署配置提供 `minTurns`、`minMinutes`、`maxInputBytes`、`maxOutputTokens` 和 `timeoutMs`。工作区设置按配置版本保存；关闭开关会取消工作并清空待学习输入。
+持续学习面板提供工作区切换、开关、可折叠 OR 规则设置以及双标签页：**审计日志**（按次分组的后台总结记录、状态筛选与按原聊天权限解析的脱敏来源片段）和**当前记忆**（`AGENTS.local.md` 托管区块当前生效的偏好、事实与 Markdown 原文）。默认阈值为累计 10 轮用户对话**或**间隔 120 分钟（在存在待处理对话时，于每次直接用户回合结束时求值）。部署配置提供 `minTurns`、`minMinutes`、`maxInputBytes`、`maxOutputTokens` 和 `timeoutMs`。工作区设置按配置版本保存；关闭开关会取消工作并清空待学习输入。
 
 文件访问遵守现有文件系统与沙箱策略。管理标记无效、文件冲突、权限拒绝、取消或模型失败时保留未消费回合；失败状态在工作区界面显示。卸载先取消并等待后台工作，再关闭存储。
 

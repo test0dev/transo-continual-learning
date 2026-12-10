@@ -70,6 +70,7 @@ function harness() {
   const files = new Map<string, string>()
   const resolvePath = (path: string, options?: { cwd?: string }) =>
     options?.cwd === undefined ? path : `${options.cwd.replace(/\/$/u, '')}/${path}`
+  const afterMemoryRead = vi.fn<() => void>()
   const fsMock = {
     lstat: async (path: string, options?: { cwd?: string }) => {
       const full = resolvePath(path, options)
@@ -78,7 +79,11 @@ function harness() {
     resolve: async (path: string, options?: { cwd?: string }) => resolvePath(path, options),
     contains: (root: string, target: string) => target.startsWith(`${root.replace(/\/$/u, '')}/`),
     stat: async (target: string) => files.has(target) ? { type: 'file' as const, version: 'v1' } : undefined,
-    readBytes: async (target: string) => new TextEncoder().encode(files.get(target) ?? ''),
+    readBytes: async (target: string) => {
+      const bytes = new TextEncoder().encode(files.get(target) ?? '')
+      afterMemoryRead()
+      return bytes
+    },
   }
   ctx.provide('fs', fsMock as unknown as FileSystem)
   // The query is persisted-only, so these assertions exercise the Host history path.
@@ -102,7 +107,7 @@ function harness() {
     outcome: 'updated', pendingTurns: 0, addedPreferences: 1, addedFacts: 0, ...override,
   }) })
   return {
-    service, one, two, other, first, second, records, denied, memberships, archived, afterRead, afterTitle, user, receipt, runEnd, files, query,
+    service, one, two, other, first, second, records, denied, memberships, archived, afterRead, afterTitle, afterMemoryRead, user, receipt, runEnd, files, query,
     disposeObservation,
   }
 }
@@ -215,8 +220,8 @@ it('groups run end records with extracted receipts including unchanged and faile
   expect(page.runs?.[2]?.errorCode).toBe('FS_SANDBOX_DENIED')
 })
 
-it('reads managed AGENTS.local.md snapshot and enforces workspace access', async () => {
-  const { service, first, denied, files } = harness()
+it('reads managed AGENTS.local.md snapshot and enforces workspace access before and after async read', async () => {
+  const { service, first, denied, files, afterMemoryRead } = harness()
   files.set('/workspace/first/AGENTS.local.md', [
     '# Custom hand-written note',
     '',
@@ -234,6 +239,35 @@ it('reads managed AGENTS.local.md snapshot and enforces workspace access', async
   expect(snapshot.facts).toEqual(['Build output lives in lib/index.js'])
   expect(snapshot.rawMarkdown).toContain('<!-- continual-learning:begin -->')
   expect(snapshot.rawMarkdown).not.toContain('Custom hand-written note')
-  denied.add(`workspace:${first}`)
+  // Revoking access during the async file read must prevent returning cached bytes.
+  afterMemoryRead.mockImplementationOnce(() => { denied.add(`workspace:${first}`) })
   await expect(service.memorySnapshot({ workspaceId: first })).rejects.toMatchObject({ code: 'workspace/not-found' })
+  // Already-revoked access is rejected before reading.
+  await expect(service.memorySnapshot({ workspaceId: first })).rejects.toMatchObject({ code: 'workspace/not-found' })
+})
+
+it('paginates more than 50 failed or unchanged runs using exclusive cursors', async () => {
+  const { service, one, first, runEnd } = harness()
+  for (let index = 1; index <= 51; index++) {
+    runEnd(one, {
+      runId: `run-${index}` as LearningRunId,
+      startedAt: index * 100,
+      finishedAt: index * 100 + 10,
+      outcome: index % 2 === 0 ? 'failed' : 'unchanged',
+      addedPreferences: 0,
+      addedFacts: 0,
+    })
+  }
+  const seen: string[] = []
+  let cursor = undefined
+  for (let pages = 0; pages < 5; pages++) {
+    const page = await service.audit({ workspaceId: first, ...cursor === undefined ? {} : { cursor } })
+    seen.push(...(page.runs ?? []).map(run => String(run.runId)))
+    cursor = page.nextCursor
+    if (cursor === undefined) break
+  }
+  expect(seen).toHaveLength(51)
+  expect(new Set(seen).size).toBe(51)
+  expect(seen[0]).toBe('run-51')
+  expect(seen.at(-1)).toBe('run-1')
 })

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-transo-continual-learning",
   "description": "Workspace learning from completed user chat turns with editable automation controls",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "author": "Transo",
   "homepage": "https://github.com/test0dev/transo-continual-learning#readme",
   "packageManager": "pnpm@10.33.4",

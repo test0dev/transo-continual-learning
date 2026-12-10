@@ -81,7 +81,7 @@ function WorkspacePanel({
 
   const auditState = audit ?? EMPTY_AUDIT
   const auditCount = auditState.runs !== undefined ? auditState.runs.length : auditState.items.length
-  const memoryData = auditState.memory?.data
+  const memoryData = auditState.memory?.error ? undefined : auditState.memory?.data
   const memoryCount = memoryData !== undefined ? memoryData.preferences.length + memoryData.facts.length : undefined
 
   useEffect(() => {
@@ -90,6 +90,9 @@ function WorkspacePanel({
       openedRef.current.add(key)
       void auditActions.open(workspace.workspaceId)
     }
+    return () => {
+      openedRef.current.delete(key)
+    }
   }, [audit, auditActions, workspace.workspaceId])
 
   useEffect(() => {
@@ -97,6 +100,9 @@ function WorkspacePanel({
     if (activeTab === 'memory' && audit?.memory === undefined && auditActions.loadMemory !== undefined && !memoryLoadedRef.current.has(key)) {
       memoryLoadedRef.current.add(key)
       void auditActions.loadMemory(workspace.workspaceId)
+    }
+    return () => {
+      memoryLoadedRef.current.delete(key)
     }
   }, [activeTab, audit?.memory, auditActions, workspace.workspaceId])
 

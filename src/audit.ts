@@ -39,10 +39,15 @@ function order(a: LearningAuditCursor, b: LearningAuditCursor): number {
   return b.time - a.time || (a.sessionId === b.sessionId ? b.seq - a.seq : a.sessionId < b.sessionId ? 1 : -1)
 }
 
+interface IndexedRun {
+  readonly cursor: LearningAuditCursor
+  readonly run: LearningAuditRun
+}
+
 function buildAuditRuns(
   items: readonly LearningAuditItem[],
-  endRecords: readonly { sessionId: SessionId; data: LearningRunEnd }[],
-): LearningAuditRun[] {
+  endRecords: readonly { sessionId: SessionId; seq: LearningAuditCursor['seq']; time: number; data: LearningRunEnd }[],
+): IndexedRun[] {
   const itemsByRun = new Map<string, LearningAuditItem[]>()
   for (const item of items) {
     const key = String(item.runId)
@@ -50,7 +55,7 @@ function buildAuditRuns(
     if (bucket === undefined) itemsByRun.set(key, [item])
     else bucket.push(item)
   }
-  const runs: LearningAuditRun[] = []
+  const runs: IndexedRun[] = []
   const seenRuns = new Set<string>()
   for (const record of endRecords) {
     const key = String(record.data.runId)
@@ -59,18 +64,21 @@ function buildAuditRuns(
     const runItems = (itemsByRun.get(key) ?? []).slice().sort(order)
     if (record.data.outcome === 'cancelled' && runItems.length === 0) continue
     runs.push({
-      runId: record.data.runId,
-      startedAt: record.data.startedAt,
-      finishedAt: record.data.finishedAt,
-      outcome: record.data.outcome,
-      turnsReviewed: record.data.turnsAtStart,
-      minTurns: record.data.minTurns,
-      minMinutes: record.data.minMinutes,
-      ...record.data.triggerReason === undefined ? {} : { triggerReason: record.data.triggerReason },
-      addedPreferences: record.data.addedPreferences,
-      addedFacts: record.data.addedFacts,
-      ...record.data.errorCode === undefined ? {} : { errorCode: record.data.errorCode },
-      items: runItems,
+      cursor: { time: record.data.finishedAt, sessionId: record.sessionId, seq: record.seq },
+      run: {
+        runId: record.data.runId,
+        startedAt: record.data.startedAt,
+        finishedAt: record.data.finishedAt,
+        outcome: record.data.outcome,
+        turnsReviewed: record.data.turnsAtStart,
+        minTurns: record.data.minTurns,
+        minMinutes: record.data.minMinutes,
+        ...record.data.triggerReason === undefined ? {} : { triggerReason: record.data.triggerReason },
+        addedPreferences: record.data.addedPreferences,
+        addedFacts: record.data.addedFacts,
+        ...record.data.errorCode === undefined ? {} : { errorCode: record.data.errorCode },
+        items: runItems,
+      },
     })
   }
   for (const [key, bucket] of itemsByRun) {
@@ -79,26 +87,29 @@ function buildAuditRuns(
     const newest = sorted[0]
     if (newest === undefined) continue
     runs.push({
-      runId: newest.runId,
-      startedAt: newest.time,
-      finishedAt: newest.time,
-      outcome: 'updated',
-      turnsReviewed: 0,
-      minTurns: 0,
-      minMinutes: 0,
-      addedPreferences: sorted.filter(item => item.type === 'user_preference').length,
-      addedFacts: sorted.filter(item => item.type === 'workspace_fact').length,
-      items: sorted,
+      cursor: { time: newest.time, sessionId: newest.sessionId, seq: newest.seq },
+      run: {
+        runId: newest.runId,
+        startedAt: newest.time,
+        finishedAt: newest.time,
+        outcome: 'updated',
+        turnsReviewed: 0,
+        minTurns: 0,
+        minMinutes: 0,
+        addedPreferences: sorted.filter(item => item.type === 'user_preference').length,
+        addedFacts: sorted.filter(item => item.type === 'workspace_fact').length,
+        items: sorted,
+      },
     })
   }
-  return runs.sort((a, b) => b.finishedAt - a.finishedAt || (a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0)).slice(0, 50)
+  return runs.sort((a, b) => order(a.cursor, b.cursor))
 }
 
 /**
  * Page through newly committed memory receipts and grouped run summaries in readable chats of one workspace.
  * @param ctx - workspace membership, exact session history and caller access services.
  * @param request - workspace and an optional exclusive newest-first receipt cursor.
- * @returns at most twenty receipts, grouped run history on initial page, and a cursor when older records remain.
+ * @returns at most twenty receipts and twenty grouped runs per page, with a cursor when older records remain.
  */
 export async function readLearningAudit(ctx: Context, request: LearningAuditRequest): Promise<LearningAuditPage> {
   const current = workspace(ctx, request.workspaceId)
@@ -108,8 +119,7 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
   }
   const items: LearningAuditItem[] = []
   const allItemsForRuns: LearningAuditItem[] = []
-  const endRecords: { sessionId: SessionId; data: LearningRunEnd }[] = []
-  const includeRuns = request.cursor === undefined
+  const endRecords: { sessionId: SessionId; seq: LearningAuditCursor['seq']; time: number; data: LearningRunEnd }[] = []
 
   for (const sessionId of new Set(current.sessionIds)) {
     if (!readable(ctx, request.workspaceId, sessionId)) continue
@@ -120,8 +130,8 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
       for (const raw of observation.events) {
         const event = pluginRecordOf(raw) === undefined ? undefined : readLearningRecord(raw)
         if (event === undefined || event.seq < observation.inheritedEventCount) continue
-        if (includeRuns && event.type === 'plugin:transo-continual-learning/end') {
-          endRecords.push({ sessionId, data: event.data })
+        if (event.type === 'plugin:transo-continual-learning/end') {
+          endRecords.push({ sessionId, seq: event.seq, time: event.time, data: event.data })
           continue
         }
         if (event.type !== 'plugin:transo-continual-learning/memory-change'
@@ -130,7 +140,7 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
           sessionId, seq: event.seq, time: event.time, runId: event.data.runId,
           type: event.data.type, text: event.data.text, generatedBy: { ...event.data.generatedBy },
         }
-        if (includeRuns) allItemsForRuns.push(item)
+        allItemsForRuns.push(item)
         if (request.cursor !== undefined && order(item, request.cursor) <= 0) continue
         candidates.push(item)
         candidates.sort(order)
@@ -145,18 +155,25 @@ export async function readLearningAudit(ctx: Context, request: LearningAuditRequ
   // Access and membership may have changed while another chat's persisted log was read.
   const visible = items.filter(item => readable(ctx, request.workspaceId, item.sessionId)).sort(order)
   const page = visible.slice(0, 20)
-  const last = page.at(-1)
-  const runs = includeRuns
-    ? buildAuditRuns(
-        allItemsForRuns.filter(item => readable(ctx, request.workspaceId, item.sessionId)),
-        endRecords.filter(record => readable(ctx, request.workspaceId, record.sessionId)),
-      )
-    : undefined
+  const lastItem = page.at(-1)
+  const indexedRuns = buildAuditRuns(
+    allItemsForRuns.filter(item => readable(ctx, request.workspaceId, item.sessionId)),
+    endRecords.filter(record => readable(ctx, request.workspaceId, record.sessionId)),
+  )
+  const visibleRuns = request.cursor === undefined
+    ? indexedRuns
+    : indexedRuns.filter(entry => order(entry.cursor, request.cursor!) > 0)
+  const pageRuns = visibleRuns.slice(0, 20)
+  const lastRun = pageRuns.at(-1)
+  const nextCursor = visible.length > page.length && lastItem !== undefined
+    ? { time: lastItem.time, sessionId: lastItem.sessionId, seq: lastItem.seq }
+    : visibleRuns.length > pageRuns.length && lastRun !== undefined
+      ? lastRun.cursor
+      : undefined
   return {
     items: page,
-    ...runs === undefined ? {} : { runs },
-    ...visible.length > page.length && last !== undefined
-      ? { nextCursor: { time: last.time, sessionId: last.sessionId, seq: last.seq } } : {},
+    runs: pageRuns.map(entry => entry.run),
+    ...nextCursor === undefined ? {} : { nextCursor },
   }
 }
 
@@ -176,6 +193,8 @@ export async function readLearningMemorySnapshot(
   const controller = new AbortController()
   try {
     const snapshot = await readMemory(ctx.fs, current.path, maxInputBytes, controller.signal)
+    // Workspace access or membership may have changed while AGENTS.local.md was being read.
+    workspace(ctx, request.workspaceId)
     const start = snapshot.original.indexOf(BEGIN)
     const finish = snapshot.original.indexOf(END)
     const rawMarkdown = start >= 0 && finish >= start

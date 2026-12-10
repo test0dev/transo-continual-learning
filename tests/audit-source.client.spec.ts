@@ -131,7 +131,30 @@ describe('lazy audit histories', () => {
     expect(view.source.getSnapshot()[workspace]?.memory).toMatchObject({
       loading: false,
       error: true,
+      data: { preferences: ['Use pnpm'] },
     })
+    memorySnapshot.mockRejectedValueOnce({ code: 'remote-access/denied' })
+    await view.actions.loadMemory?.(workspace)
+    expect(view.source.getSnapshot()[workspace]?.memory).toEqual({
+      loading: false,
+      error: true,
+    })
+    dispose()
+  })
+
+  it('merges paginated runs across loadMore without duplicating run ids', async () => {
+    const run = (id: string) => ({
+      runId: id as LearningRunId, startedAt: 1, finishedAt: 2, outcome: 'unchanged' as const,
+      turnsReviewed: 2, minTurns: 10, minMinutes: 120, addedPreferences: 0, addedFacts: 0, items: [],
+    })
+    const audit = vi.fn<(request: { workspaceId: WorkspaceId }) => Promise<LearningAuditPage>>()
+      .mockResolvedValueOnce({ items: [], runs: [run('run-2')], nextCursor: item(2) })
+      .mockResolvedValueOnce({ items: [], runs: [run('run-2'), run('run-1')] })
+    const view = createAuditSource({ audit, auditSources: vi.fn(async () => []) })
+    const dispose = view.source.subscribe(() => {})
+    await view.actions.open(workspace)
+    await view.actions.loadMore(workspace)
+    expect(view.source.getSnapshot()[workspace]?.runs?.map(entry => entry.runId)).toEqual(['run-2', 'run-1'])
     dispose()
   })
 })
